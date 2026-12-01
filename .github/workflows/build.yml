@@ -1,0 +1,82 @@
+name: Build AmneziaWG for DietPi OPz3
+
+on:
+  workflow_dispatch:
+    inputs:
+      headers_version:
+        description: "linux-headers-current-sunxi64 version (empty = latest in the DietPi repo)"
+        required: false
+        default: ""
+      force:
+        description: "Rebuild and replace the release even if it already exists"
+        type: boolean
+        default: false
+  schedule:
+    # Daily check for a new DietPi kernel; the build is skipped if a release
+    # for the current kernel already exists.
+    - cron: "17 4 * * *"
+
+permissions:
+  contents: write
+
+env:
+  # Upstream versions to build. Bump these to move to a newer AmneziaWG release.
+  AWG_MODULE_TAG: v3.1.20261113-02
+  AWG_TOOLS_TAG: v3.1.20260812
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build in a Debian 13 arm64 container
+        env:
+          HEADERS_VERSION: ${{ inputs.headers_version }}
+          FORCE: ${{ inputs.force }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out
+          docker run --rm \
+            -v "$PWD:/work" -w /work \
+            -e AWG_MODULE_TAG -e AWG_TOOLS_TAG \
+            -e HEADERS_VERSION -e FORCE \
+            -e GH_TOKEN -e GITHUB_REPOSITORY \
+            -e OUT=/work/out \
+            debian:trixie bash scripts/build.sh
+
+      - name: Check whether a package was built
+        id: built
+        run: |
+          if [ -f out/meta.env ]; then
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "built=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: steps.built.outputs.built == 'true'
+        with:
+          name: amneziawg-opz3
+          path: |
+            out/*.deb
+            out/SHA256SUMS
+
+      - name: Publish release
+        if: steps.built.outputs.built == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC1091
+          . out/meta.env
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release delete "$TAG" --cleanup-tag --yes
+          fi
+          gh release create "$TAG" out/*.deb out/SHA256SUMS \
+            --title "$TITLE" --notes-file out/notes.md
