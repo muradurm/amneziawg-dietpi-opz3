@@ -95,6 +95,10 @@ git clone --branch "$AWG_MODULE_TAG" --depth 1 \
 MODULE_COMMIT="$(git -C "$WORK/module" rev-parse --short=7 HEAD)"
 make -C "$WORK/module/src" -j"$(nproc)" KERNELRELEASE="$KREL" KERNELDIR="$KDIR"
 KO="$WORK/module/src/amneziawg.ko"
+# Drop debug info to keep the module small (vermagic and code are untouched).
+ls -l "$KO"
+strip --strip-debug "$KO"
+ls -l "$KO"
 VERMAGIC="$(modinfo -F vermagic "$KO")"
 echo "vermagic: $VERMAGIC"
 if [ "${VERMAGIC%% *}" != "$KREL" ]; then
