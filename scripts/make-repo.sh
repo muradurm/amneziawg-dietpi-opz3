@@ -19,6 +19,9 @@ KEYNAME="amneziawg-dietpi-opz3"
 
 rm -rf "$SITE"
 mkdir -p "$SITE"
+# Absolute path: the script changes directory below.
+SITE="$(cd "$SITE" && pwd)"
+DEBS_DIR="$(cd "$DEBS_DIR" && pwd)"
 
 shopt -s nullglob
 count=0
